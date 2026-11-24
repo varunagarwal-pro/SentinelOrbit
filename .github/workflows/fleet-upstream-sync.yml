@@ -1,7 +1,7 @@
 name: "🛰️ Fleet: Upstream Sync Engine"
 
-# Runs from Sentinel-Orbit (public repo) to use free unlimited Actions minutes.
-# The fleet engine and fleet.toml live in the private Sentinel-Labs repo, checked
+# Runs from SentinelOrbit (public repo) to use free unlimited Actions minutes.
+# The fleet engine and fleet.toml live in the private SentinelLabs repo, checked
 # out here using FLEET_SYNC_PAT.
 
 on:
@@ -34,25 +34,25 @@ jobs:
     name: "Engine tests & lint"
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout Sentinel-Labs (fleet engine + fleet.toml)
+      - name: Checkout SentinelLabs (fleet engine + fleet.toml)
         uses: actions/checkout@v4
         with:
-          repository: varunagarwal-pro/Sentinel-Labs
+          repository: varunagarwal-pro/SentinelLabs
           token: ${{ secrets.FLEET_SYNC_PAT }}
-          path: sentinel-labs
+          path: sentinellabs
 
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
 
       - name: Run engine tests
-        working-directory: sentinel-labs
+        working-directory: sentinellabs
         run: |
           python -m pip install --quiet pytest
           python -m pytest tools/upstream/tests -q
 
       - name: Lint fleet policy
-        working-directory: sentinel-labs
+        working-directory: sentinellabs
         run: python tools/upstream/cli.py lint .
 
   sync:
@@ -61,19 +61,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
-      - name: Checkout Sentinel-Labs (fleet engine + fleet.toml)
+      - name: Checkout SentinelLabs (fleet engine + fleet.toml)
         uses: actions/checkout@v4
         with:
-          repository: varunagarwal-pro/Sentinel-Labs
+          repository: varunagarwal-pro/SentinelLabs
           token: ${{ secrets.FLEET_SYNC_PAT }}
-          path: sentinel-labs
+          path: sentinellabs
 
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
 
       - name: Run fleet engine
-        working-directory: sentinel-labs
+        working-directory: sentinellabs
         env:
           GH_TOKEN: ${{ secrets.FLEET_SYNC_PAT }}
           MODE: ${{ inputs.mode || vars.UPSTREAM_SYNC_MODE || 'apply' }}

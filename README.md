@@ -1,13 +1,13 @@
-# 🛰️ Sentinel-Orbit — Autonomous Fleet Upstream Sync & Storage Hygiene Satellite
+# 🛰️ SentinelOrbit — Autonomous Fleet Upstream Sync & Storage Hygiene Satellite
 
 [![Ecosystem](https://img.shields.io/badge/Ecosystem-Sentinel--Labs-blue?style=for-the-badge&logo=shield)](https://github.com/varunagarwal-pro)
-[![Security](https://img.shields.io/badge/Security-Isolated%20PAT%20Fortress-red?style=for-the-badge&logo=securityscorecard)](https://github.com/varunagarwal-pro/Sentinel-Orbit)
-[![Runner-Cost](https://img.shields.io/badge/Runner%20Cost-0%20Min%20(Free%20Tier)-brightgreen?style=for-the-badge&logo=githubactions)](https://github.com/varunagarwal-pro/Sentinel-Orbit/actions)
+[![Security](https://img.shields.io/badge/Security-Isolated%20PAT%20Fortress-red?style=for-the-badge&logo=securityscorecard)](https://github.com/varunagarwal-pro/SentinelOrbit)
+[![Runner-Cost](https://img.shields.io/badge/Runner%20Cost-0%20Min%20(Free%20Tier)-brightgreen?style=for-the-badge&logo=githubactions)](https://github.com/varunagarwal-pro/SentinelOrbit/actions)
 [![Fleet-Scope](https://img.shields.io/badge/Fleet%20Scope-47%20Repositories-orange?style=for-the-badge&logo=git)](https://github.com/varunagarwal-pro)
-[![Upstream-Sync](https://img.shields.io/badge/Upstream%20Sync-41%20Enrolled%20Repos-blueviolet?style=for-the-badge&logo=gitkraken)](https://github.com/varunagarwal-pro/Sentinel-Orbit/actions/workflows/fleet-upstream-sync.yml)
-[![Status](https://img.shields.io/badge/Status-Active%20Production-success?style=for-the-badge)](https://github.com/varunagarwal-pro/Sentinel-Orbit/actions)
+[![Upstream-Sync](https://img.shields.io/badge/Upstream%20Sync-41%20Enrolled%20Repos-blueviolet?style=for-the-badge&logo=gitkraken)](https://github.com/varunagarwal-pro/SentinelOrbit/actions/workflows/fleet-upstream-sync.yml)
+[![Status](https://img.shields.io/badge/Status-Active%20Production-success?style=for-the-badge)](https://github.com/varunagarwal-pro/SentinelOrbit/actions)
 
-> **📌 Document Authority:** Canonical architecture, operational runbook, and security boundary for **Sentinel-Orbit**.  
+> **📌 Document Authority:** Canonical architecture, operational runbook, and security boundary for **SentinelOrbit**.  
 > **📅 Version:** 2.0.0 (Unified Twin-Engine Production Architecture)  
 > **👤 Lead Maintainer:** Varun Agarwal (Sentinel Labs)
 
@@ -15,7 +15,7 @@
 
 ## 🌌 1. System Overview & Architectural Purpose
 
-**`Sentinel-Orbit`** serves as the autonomous, serverless satellite orbiting the entire **Sentinel Labs** superproject ecosystem. Running inside GitHub Actions on a public repository, it leverages **100% free and unlimited public runner minutes** to execute two mission-critical automated pipelines across every repository under [`@varunagarwal-pro`](https://github.com/varunagarwal-pro):
+**`SentinelOrbit`** serves as the autonomous, serverless satellite orbiting the entire **Sentinel Labs** superproject ecosystem. Running inside GitHub Actions on a public repository, it leverages **100% free and unlimited public runner minutes** to execute two mission-critical automated pipelines across every repository under [`@varunagarwal-pro`](https://github.com/varunagarwal-pro):
 
 1. **🛰️ Engine 1: Fleet Upstream Synchronization (`fleet-upstream-sync.yml`)**  
    Continuously monitors, mirrors, and stages incoming code from upstream open-source projects across 41 enrolled repositories with zero risk to local customizations.
@@ -45,13 +45,13 @@
 
 > [!IMPORTANT]
 > **Zero Billable Runner Minute Impact:**  
-> By deploying `Sentinel-Orbit` as a dedicated public satellite, GitHub Actions provides **unlimited, 100% free runner minutes**. Zero minutes are consumed from your private 2,000-minute monthly organization allowance, reserving private quotas exclusively for application builds, tests, and deployments.
+> By deploying `SentinelOrbit` as a dedicated public satellite, GitHub Actions provides **unlimited, 100% free runner minutes**. Zero minutes are consumed from your private 2,000-minute monthly organization allowance, reserving private quotas exclusively for application builds, tests, and deployments.
 
 ---
 
 ## 🛰️ 2. Engine 1: Fleet Upstream Sync Architecture
 
-The Upstream Sync Engine operates in accordance with the master governance policy defined in `Sentinel-Core/Docs/Upstream-Repo-Sync.md`. It dynamically checks out the Python fleet engine and `upstream/fleet.toml` from `Sentinel-Labs` using secret `FLEET_SYNC_PAT` and executes preflight AST linting and unit tests before orchestrating fleet changes.
+The Upstream Sync Engine operates in accordance with the master governance policy defined in `SentinelCore/Docs/Upstream-Repo-Sync.md`. It dynamically checks out the Python fleet engine and `upstream/fleet.toml` from `SentinelLabs` using secret `FLEET_SYNC_PAT` and executes preflight AST linting and unit tests before orchestrating fleet changes.
 
 ### 🏢 Four-Tier Repository Governance Matrix
 
@@ -64,7 +64,7 @@ The Upstream Sync Engine operates in accordance with the master governance polic
 
 ### 🌿 The `upstream-try-merge` Lifecycle
 
-For Tier C repositories (`Technitium-DnsServer`, `uno-launchpad-kit`, `firestack`, `Technitium-DNS-Companion`, `technitium-webui`, `nextcloud-integration`), incoming code is staged on a flat, dedicated topic branch:
+For Tier C repositories (`Technitium-DNSServer`, `UNO-LaunchpadKit`, `firestack`, `Technitium-DNS-Companion`, `Technitium-WebUI`, `NextcloudIntegration`), incoming code is staged on a flat, dedicated topic branch:
 
 ```
 upstream (remote) ────► upstream-mirror (1:1 pure mirror, reset-only)
@@ -114,9 +114,9 @@ The Storage & Run Pruner runs serverless across all **47 repositories** under [`
 
 ## 🔒 5. Security Boundary & Access Isolation
 
-`Sentinel-Orbit` operates under strict least-privilege security controls:
+`SentinelOrbit` operates under strict least-privilege security controls:
 
-* **Engine & Policy Isolation:** Source code for the fleet engine and `fleet.toml` live securely in the private `Sentinel-Labs` repository. `Sentinel-Orbit` checks them out into ephemeral runner memory using secret `FLEET_SYNC_PAT` and never retains copies in public storage.
+* **Engine & Policy Isolation:** Source code for the fleet engine and `fleet.toml` live securely in the private `SentinelLabs` repository. `SentinelOrbit` checks them out into ephemeral runner memory using secret `FLEET_SYNC_PAT` and never retains copies in public storage.
 * **Granular Secrets:**
   * `FLEET_SYNC_PAT`: Scoped Fine-Grained Personal Access Token with repository contents and pull request permissions.
   * `PAT_ORBIT` / `PAT_JANITOR`: Dedicated token scoped exclusively for Actions cache and run pruning.
@@ -127,9 +127,9 @@ The Storage & Run Pruner runs serverless across all **47 repositories** under [`
 
 ## 🤝 6. Governance & Master Superproject Linkage
 
-`Sentinel-Orbit` is an autonomous operational satellite to the master [**Sentinel-Labs**](https://github.com/varunagarwal-pro/Sentinel-Labs) ecosystem.
+`SentinelOrbit` is an autonomous operational satellite to the master [**SentinelLabs**](https://github.com/varunagarwal-pro/SentinelLabs) ecosystem.
 
-* **Master Upstream Specification:** `Sentinel-Core/Docs/Upstream-Repo-Sync.md`
-* **Fleet Configuration:** `Sentinel-Labs/upstream/fleet.toml`
-* **Fleet Engine Source:** `Sentinel-Labs/tools/upstream/`
-* **Local Pruner Script:** `Sentinel-Labs/tools/prune_account_storage.py`
+* **Master Upstream Specification:** `SentinelCore/Docs/Upstream-Repo-Sync.md`
+* **Fleet Configuration:** `SentinelLabs/upstream/fleet.toml`
+* **Fleet Engine Source:** `SentinelLabs/tools/upstream/`
+* **Local Pruner Script:** `SentinelLabs/tools/prune_account_storage.py`

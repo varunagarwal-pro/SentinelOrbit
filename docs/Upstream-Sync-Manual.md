@@ -1,11 +1,11 @@
 # 📖 Fleet Upstream Synchronization Manual — Repository Enrollment & Tier Management Guide
 
 [![Ecosystem](https://img.shields.io/badge/Ecosystem-Sentinel--Labs-blue?style=for-the-badge&logo=shield)](https://github.com/varunagarwal-pro)
-[![Architecture](https://img.shields.io/badge/Architecture-Twin--Engine%20Satellite-purple?style=for-the-badge&logo=gitkraken)](https://github.com/varunagarwal-pro/Sentinel-Orbit)
-[![Governance](https://img.shields.io/badge/Governance-Tiered%20Upstream%20Sync-success?style=for-the-badge)](https://github.com/varunagarwal-pro/Sentinel-Core)
+[![Architecture](https://img.shields.io/badge/Architecture-Twin--Engine%20Satellite-purple?style=for-the-badge&logo=gitkraken)](https://github.com/varunagarwal-pro/SentinelOrbit)
+[![Governance](https://img.shields.io/badge/Governance-Tiered%20Upstream%20Sync-success?style=for-the-badge)](https://github.com/varunagarwal-pro/SentinelCore)
 [![Version](https://img.shields.io/badge/Version-1.0.0-informational?style=for-the-badge)](https://github.com/varunagarwal-pro)
 
-> **📌 Target Systems:** Sentinel-Labs Superproject & Sentinel-Orbit Satellite  
+> **📌 Target Systems:** SentinelLabs Superproject & SentinelOrbit Satellite  
 > **📅 Version:** 1.0.0 (Production Operational Standard)  
 > **👤 Lead Maintainer:** Varun Agarwal (Sentinel Labs)
 
@@ -13,7 +13,7 @@
 
 ## 🧭 1. Architectural Philosophy & The Private/Public Split
 
-The Sentinel-Labs upstream synchronization architecture uses a deliberate **two-repository boundary design**:
+The SentinelLabs upstream synchronization architecture uses a deliberate **two-repository boundary design**:
 
 ```
 ╔═════════════════════════════════════════╗       Checkout over PAT       ╔═════════════════════════════════════════╗
@@ -26,8 +26,8 @@ The Sentinel-Labs upstream synchronization architecture uses a deliberate **two-
 ```
 
 ### Why this split exists:
-1. **Privacy & Security:** The master list of tracked projects, custom forks, proprietary downstreams, and cryptographic patch decisions remains **strictly confidential** inside `Sentinel-Labs`.
-2. **Zero Runner Minute Cost:** The execution runner runs serverless inside the public `Sentinel-Orbit` repository, consuming **0 minutes** from your private 2,000-minute monthly GitHub Actions allowance.
+1. **Privacy & Security:** The master list of tracked projects, custom forks, proprietary downstreams, and cryptographic patch decisions remains **strictly confidential** inside `SentinelLabs`.
+2. **Zero Runner Minute Cost:** The execution runner runs serverless inside the public `SentinelOrbit` repository, consuming **0 minutes** from your private 2,000-minute monthly GitHub Actions allowance.
 
 > [!IMPORTANT]
 > **The Golden Rule of Upstream Sync:**  
@@ -70,7 +70,7 @@ Before adding a repository, determine its tier using this decision tree:
 ### When to use:
 * You forked an open-source project strictly for backup, personal hosting, reference, or distribution.
 * You have **zero custom commits** on the repository.
-* *Examples:* `zigzag-embroidery`, `IDM-Download-Manager`, `SmartTube`, `AdGuardHome`, `mitmproxy`.
+* *Examples:* `ZigZagEmbroidery`, `IDM-Download-Manager`, `SmartTube`, `AdGuardHome`, `mitmproxy`.
 
 ---
 
@@ -93,8 +93,8 @@ Ensure merged branches are cleanly removed:
 gh repo edit varunagarwal-pro/<your-fork-name> --delete-branch-on-merge
 ```
 
-#### Step 4: Add Entry to `upstream/fleet.toml` in `Sentinel-Labs`
-Open `D:\Sentinel-Labs\upstream\fleet.toml` and append your repository under `# Tier A`:
+#### Step 4: Add Entry to `upstream/fleet.toml` in `SentinelLabs`
+Open `D:\SentinelLabs\upstream\fleet.toml` and append your repository under `# Tier A`:
 
 ```toml
 [[repo]]
@@ -104,10 +104,10 @@ upstream = "<upstream-owner>/<upstream-repo>"
 fork_branch = "main"   # Set to "master" if upstream's default branch is master
 ```
 
-*Example for `zigzag-embroidery`:*
+*Example for `ZigZagEmbroidery`:*
 ```toml
 [[repo]]
-name = "zigzag-embroidery"
+name = "ZigZagEmbroidery"
 tier = "A"
 upstream = "simpsoka/zigzag"
 fork_branch = "main"
@@ -120,7 +120,7 @@ Run the fleet linter locally to verify TOML syntax:
 python tools/upstream/cli.py lint .
 ```
 
-If it prints `lint clean`, commit and push to `Sentinel-Labs`:
+If it prints `lint clean`, commit and push to `SentinelLabs`:
 
 ```powershell
 git add upstream/fleet.toml
@@ -135,7 +135,7 @@ git push origin main
 ### When to use:
 * You maintain custom changes, configs, or features on `main`, `master`, or `dev`.
 * You want upstream changes to be **trial-merged automatically**, tested in CI, and delivered to you as a **clean Pull Request**.
-* *Examples:* `Technitium-DnsServer`, `uno-launchpad-kit`, `firestack`, `Technitium-DNS-Companion`, `technitium-webui`.
+* *Examples:* `Technitium-DNSServer`, `UNO-LaunchpadKit`, `firestack`, `Technitium-DNS-Companion`, `Technitium-WebUI`.
 
 ---
 
@@ -152,7 +152,7 @@ git push origin main
 ### Step-by-Step Enrollment:
 
 #### Step 1: Ensure Gate Workflow Exists in Target Repository
-The target fork must contain `.github/workflows/upstream-gate.yml` on its working branch. A template is available at `upstream/templates/technitium-webui-upstream-gate.yml`:
+The target fork must contain `.github/workflows/upstream-gate.yml` on its working branch. A template is available at `upstream/templates/Technitium-WebUI-upstream-gate.yml`:
 
 ```yaml
 name: Upstream gate
@@ -181,7 +181,7 @@ jobs:
 gh repo edit varunagarwal-pro/<your-fork-name> --delete-branch-on-merge
 ```
 
-#### Step 3: Add Entry to `upstream/fleet.toml` in `Sentinel-Labs`
+#### Step 3: Add Entry to `upstream/fleet.toml` in `SentinelLabs`
 Add the configuration under `# Tier C`:
 
 ```toml
@@ -226,7 +226,7 @@ git push origin main
 ### Step-by-Step Enrollment:
 
 #### Step 1: Create the Ledger File
-Create an empty JSONL ledger file in `Sentinel-Labs`:
+Create an empty JSONL ledger file in `SentinelLabs`:
 `upstream/ledgers/<Repo>.jsonl`
 
 #### Step 2: Add Entry to `upstream/fleet.toml`
@@ -261,7 +261,7 @@ python tools/upstream/cli.py ledger advance-baseline <Repo> <commit-sha>
 
 ## ⚡ 6. Operational Verification & Testing Cheat Sheet
 
-### Local Commands (Inside `Sentinel-Labs`):
+### Local Commands (Inside `SentinelLabs`):
 
 | Goal | Command |
 | :--- | :--- |
@@ -271,15 +271,15 @@ python tools/upstream/cli.py ledger advance-baseline <Repo> <commit-sha>
 | **Full Dry-Run on Entire Fleet** | `python tools/upstream/cli.py fleet --mode check` |
 | **Apply Sync on Single Repo Locally**| `python tools/upstream/cli.py fleet --mode apply --repo <Repo>` |
 
-### Remote GitHub Actions Commands (`Sentinel-Orbit`):
+### Remote GitHub Actions Commands (`SentinelOrbit`):
 
 | Goal | Command |
 | :--- | :--- |
-| **Trigger Full Fleet Sync** | `gh workflow run fleet-upstream-sync.yml -R varunagarwal-pro/Sentinel-Orbit` |
-| **Trigger Single Repo Sync** | `gh workflow run fleet-upstream-sync.yml -R varunagarwal-pro/Sentinel-Orbit -f repo=<Repo>` |
-| **Trigger Read-Only Audit** | `gh workflow run fleet-upstream-sync.yml -R varunagarwal-pro/Sentinel-Orbit -f mode=check` |
-| **View Latest Run Status** | `gh run list --workflow=fleet-upstream-sync.yml -R varunagarwal-pro/Sentinel-Orbit --limit 1` |
-| **Watch Live Run Progress** | `gh run watch -R varunagarwal-pro/Sentinel-Orbit` |
+| **Trigger Full Fleet Sync** | `gh workflow run fleet-upstream-sync.yml -R varunagarwal-pro/SentinelOrbit` |
+| **Trigger Single Repo Sync** | `gh workflow run fleet-upstream-sync.yml -R varunagarwal-pro/SentinelOrbit -f repo=<Repo>` |
+| **Trigger Read-Only Audit** | `gh workflow run fleet-upstream-sync.yml -R varunagarwal-pro/SentinelOrbit -f mode=check` |
+| **View Latest Run Status** | `gh run list --workflow=fleet-upstream-sync.yml -R varunagarwal-pro/SentinelOrbit --limit 1` |
+| **Watch Live Run Progress** | `gh run watch -R varunagarwal-pro/SentinelOrbit` |
 
 ---
 
@@ -290,8 +290,8 @@ python tools/upstream/cli.py ledger advance-baseline <Repo> <commit-sha>
 - [ ] 1. Forked repository created under @varunagarwal-pro.
 - [ ] 2. Actions disabled on fork (for Tier A pure mirrors).
 - [ ] 3. `delete-branch-on-merge` enabled in repository settings.
-- [ ] 4. Target entry added to `upstream/fleet.toml` in Sentinel-Labs.
+- [ ] 4. Target entry added to `upstream/fleet.toml` in SentinelLabs.
 - [ ] 5. Verified with `python tools/upstream/cli.py lint .` (must output `lint clean`).
-- [ ] 6. Committed and pushed to `Sentinel-Labs:main`.
-- [ ] 7. (Optional) Dispatched manual test run in `Sentinel-Orbit`.
+- [ ] 6. Committed and pushed to `SentinelLabs:main`.
+- [ ] 7. (Optional) Dispatched manual test run in `SentinelOrbit`.
 ```
