@@ -6,7 +6,7 @@ name: "🛰️ Fleet: Upstream Sync Engine"
 
 on:
   schedule:
-    - cron: "17 2 * * *"   # 02:17 UTC (07:47 AM IST) — daily
+    - cron: "7,37 * * * *"   # Every 30 minutes (offset from :00/:30 peak)
   workflow_dispatch:
     inputs:
       mode:
