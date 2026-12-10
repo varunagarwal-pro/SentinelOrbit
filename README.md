@@ -35,10 +35,10 @@
                    ▼                                                                           ▼
  ┌───────────────────────────────────────────┐               ┌───────────────────────────────────────────┐
  │ 🛰️ ENGINE 1: FLEET UPSTREAM SYNC          │               │ 🧹 ENGINE 2: STORAGE & RUN PRUNER         │
- │ • Daily Schedule: 02:17 UTC (07:47 IST)   │               │ • Trigger: Event-Chained (workflow_run)   │
- │ • 41 Enrolled Fleet Repositories          │──────────────►│ • Fallback Schedule: 04:00 UTC (09:30 IST)│
+ │ • Schedule: every 30 minutes              │               │ • Trigger: Event-Chained (workflow_run)   │
+ │ • Enrolled Fleet Repositories (fleet.toml)│──────────────►│ • Fallback Schedule: 04:00 UTC (09:30 IST)│
  │ • Tiers A, B, C & X Integration           │  (Auto-fires  │ • Dynamically Scans 100% Account Repos    │
- │ • Topic Branch: upstream-try-merge        │  on complete) │ • 0 MB Actions Cache Ceiling              │
+ │ • upstream-mirror fast-forward only       │  on complete) │ • 0 MB Actions Cache Ceiling              │
  │ • Dispatches Alerts to @VarunOpsBot       │               │ • In-Flight Run Immunity Shield           │
  └───────────────────────────────────────────┘               └───────────────────────────────────────────┘
 ```
@@ -57,27 +57,31 @@ The Upstream Sync Engine operates in accordance with the master governance polic
 
 | Tier | Role | Count | Synchronization Strategy | Operational Guardrails |
 | :---: | :--- | :---: | :--- | :--- |
-| **Tier A** | **Pure Mirrors** | **32** | Fast-forward only directly to upstream HEAD when `ahead == 0`. | Zero local custom code. GitHub Actions are disabled on mirrors to prevent duplicate CI runs and noise. |
-| **Tier B** | **Curated Downstreams** | **2** | Force-reset mirror branch to upstream (`upstream-mirror`). Working branch (`dev`/`main`) is never touched. | Triage issue tracks pending commits against a cryptographic SHA ledger (`upstream/ledgers/`). Ports applied by hand. |
-| **Tier C** | **Maintained Custom Forks** | **6** | Trial merge (`git merge-tree`). Clean merges push to topic branch `upstream-try-merge` and open a PR. | Nothing automatic ever writes to working branches. Gate workflow must pass. Branch automatically deleted upon merge. |
-| **Tier X** | **Frozen / Isolated** | **1** | Excluded from upstream automation (e.g. `Blokada-TV`). | Independent codebase; unconfirmed or archived upstream. |
+| **Tier A** | **Pure Mirrors** | **44** | Fast-forward only directly to upstream HEAD when `ahead == 0`. | Zero local custom code and **only the fork branch**; stray branches are reported and pruned. GitHub Actions are disabled on mirrors to prevent duplicate CI runs and noise. |
+| **Tier B** | **Curated Downstreams** | **2** | Reset mirror branch to upstream (`upstream-mirror`). Working branch (`dev`/`main`) is never touched. | Triage issue tracks pending commits against a cryptographic SHA ledger (`upstream/ledgers/`). Ports applied by hand. |
+| **Tier C** | **Customised Forks** | **10** | **Mirror only:** fast-forward `upstream-mirror`, then open one "upstream moved" issue when `main`/`master` has not absorbed it. | The engine never opens a PR and never writes `custom`, topic branches or `main`. You rebase `custom` and the topic branches onto the mirror and merge them into `main`. |
+| **Tier X** | **Frozen / Isolated** | **3** | Excluded from upstream automation (e.g. `Blokada-TV`). | Independent codebase; unconfirmed or archived upstream. |
 
-### 🌿 The `upstream-try-merge` Lifecycle
+### 🌿 The Branch Model (Tier C)
 
-For Tier C repositories (`Technitium-DNSServer`, `UNO-LaunchpadKit`, `firestack`, `Technitium-DNS-Companion`, `Technitium-WebUI`, `NextcloudIntegration`), incoming code is staged on a flat, dedicated topic branch:
+For Tier C repositories incoming code only ever lands on `upstream-mirror`:
 
 ```
-upstream (remote) ────► upstream-mirror (1:1 pure mirror, reset-only)
-                              │
-                              ▼  (trial merge with working branch)
-                         upstream-try-merge (clean staging branch)
-                              │
-                              ▼  (pull request + CI gate verification)
-                         main / dev (your production branch with custom commits)
+upstream (remote) ────► upstream-mirror (100% pure, fast-forward only)
+                              │  (base of every branch below moves with it)
+        ┌─────────────────────┼─────────────────────┐
+        ▼                     ▼                     ▼
+  feat/* fix/* perf/*       custom            (mirror itself)
+  (changes + upstream PRs)  (your customizations, no PRs, unrelated to sync)
+        │ accepted: deleted    │
+        │ rejected: → custom   │
+        └──────────┬───────────┴────────────┘
+                   ▼  (merge only, never direct edits/PRs)
+              main / master  → build, test, publish
 ```
 
-* **Automated Branch Cleanup:** As soon as an `upstream-try-merge` Pull Request is reviewed and merged into your working branch, the branch is **automatically deleted** from GitHub via engine-side API checks and native `delete-branch-on-merge` settings.
-* **Alerting & Digest:** Results are reported in real-time to `@VarunOpsBot` via Telegram with explicit status badges (`UP-TO-DATE`, `SYNCED`, `PR-OPEN`, `CONFLICT`, `PENDING`).
+* **No automation opens PRs.** There is no `upstream-try-merge` branch any more.
+* **Alerting & Digest:** Results are reported in real-time to `@VarunOpsBot` via Telegram with explicit status badges (`UP-TO-DATE`, `SYNCED`, `BEHIND`, `PENDING`). Full model: `Docs/Upstream-Sync-Manual.md` section 0 in `SentinelLabs`.
 
 ---
 
