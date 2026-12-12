@@ -6,7 +6,7 @@
 [![Version](https://img.shields.io/badge/Version-1.0.0-informational?style=for-the-badge)](https://github.com/varunagarwal-pro)
 
 > **📌 Target Systems:** SentinelLabs Superproject & SentinelOrbit Satellite  
-> **📅 Version:** 1.0.0 (Production Operational Standard)  
+> **📅 Version:** 2.1.0 (Mirror-Only Tier C + Parallel Sharded Operational Standard)  
 > **👤 Lead Maintainer:** Varun Agarwal (Sentinel Labs)
 
 ---
@@ -31,7 +31,7 @@ The SentinelLabs upstream synchronization architecture uses a deliberate **two-r
 
 > [!IMPORTANT]
 > **The Golden Rule of Upstream Sync:**  
-> *Nothing automatic ever writes directly to a customized working branch.* Upstream code is either fast-forwarded on pure mirrors (Tier A), isolated on disposable trial branches with pull requests (Tier C), or triaged manually via cryptographic SHA ledgers (Tier B).
+> *Nothing automatic ever writes directly to a customized working branch or opens automated merge PRs.* Upstream code is fast-forwarded on pure mirrors (Tier A), mirrored to `upstream-mirror` with an "upstream moved" issue (Tier C), or triaged manually via cryptographic SHA ledgers (Tier B).
 
 ---
 
@@ -52,15 +52,15 @@ Before adding a repository, determine its tier using this decision tree:
             NO             YES
             │               │
             ▼               ▼
-      [ Tier A ]   Can upstream changes be safely
-    (Pure Mirror)  trial-merged via automated PRs?
+      [ Tier A ]   Requires commit-by-commit
+    (Pure Mirror)  cryptographic ledger triage?
                             │
                     ┌───────┴───────┐
-                   YES              NO
+                   NO              YES
                     │               │
                     ▼               ▼
               [ Tier C ]       [ Tier B ]
-          (Maintained PRs)  (Curated Downstream)
+             (Mirror-Only)  (Curated Downstream)
 ```
 
 ---
@@ -130,58 +130,31 @@ git push origin main
 
 ---
 
-## 🛠️ 4. Tier C: Maintained Custom Forks (Automated PR Staging)
+## 🛠️ 4. Tier C: Customised Forks (Mirror-Only Model)
 
 ### When to use:
-* You maintain custom changes, configs, or features on `main`, `master`, or `dev`.
-* You want upstream changes to be **trial-merged automatically**, tested in CI, and delivered to you as a **clean Pull Request**.
+* You maintain custom changes, configs, or features on `custom` or topic branches (`feat/*`, `fix/*`, `perf/*`) merged into `main` or `master`.
+* You want upstream changes fast-forwarded on `upstream-mirror` with an **"upstream moved"** tracking issue whenever `main`/`master` has not absorbed them.
 * *Examples:* `Technitium-DNSServer`, `UNO-LaunchpadKit`, `firestack`, `Technitium-DNS-Companion`, `Technitium-WebUI`.
 
 ---
 
 ### How Tier C Works:
-1. Every night, the engine performs a clean `git merge-tree` trial merge between upstream's HEAD and your working branch.
-2. If clean, it pushes to topic branch **`upstream-try-merge`** and opens/refreshes a **single rolling Pull Request** into your working branch.
-3. Your repository's gate workflow builds and tests the PR in isolation.
-4. You review the PR diff and click **Merge**.
-5. Once merged, the branch `upstream-try-merge` is **automatically deleted** from GitHub.
-6. If there is a merge conflict, the engine opens an **Issue** listing the exact conflicting files and hotspots, keeping the workflow green.
+1. Every 30 minutes, the engine fast-forwards `upstream-mirror` to upstream's HEAD.
+2. **No automation opens PRs** (the legacy `upstream-try-merge` branch and `upstream-gate.yml` are retired).
+3. If `main` / `master` has not yet absorbed `upstream-mirror`, the engine opens/updates one **"upstream moved"** tracking issue.
+4. Locally, you rebase `custom` and any `feat/*` / `fix/*` / `perf/*` branches onto `upstream-mirror` and merge them into `main` / `master`.
 
 ---
 
 ### Step-by-Step Enrollment:
 
-#### Step 1: Ensure Gate Workflow Exists in Target Repository
-The target fork must contain `.github/workflows/upstream-gate.yml` on its working branch. A template is available at `upstream/templates/Technitium-WebUI-upstream-gate.yml`:
-
-```yaml
-name: Upstream gate
-
-on:
-  pull_request:
-    branches: [main]   # Or [master] / [dev]
-
-permissions:
-  contents: read
-
-jobs:
-  gate:
-    if: startsWith(github.head_ref, 'upstream-try-merge') || startsWith(github.head_ref, 'sync/upstream-')
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Build & Test
-        run: |
-          # Add your project build/test command here (e.g. dotnet build, npm test, etc.)
-          echo "Gate validation passed"
-```
-
-#### Step 2: Enable Branch Auto-Deletion
+#### Step 1: Enable Branch Auto-Deletion
 ```powershell
 gh repo edit varunagarwal-pro/<your-fork-name> --delete-branch-on-merge
 ```
 
-#### Step 3: Add Entry to `upstream/fleet.toml` in `SentinelLabs`
+#### Step 2: Add Entry to `upstream/fleet.toml` in `SentinelLabs`
 Add the configuration under `# Tier C`:
 
 ```toml
@@ -192,11 +165,10 @@ upstream = "<upstream-owner>/<upstream-repo>"
 upstream_ref = "main"            # Upstream's primary branch
 working_branch = "main"          # Your local working branch (main, master, or dev)
 mirror_branch = "upstream-mirror"
-gate_workflow = "upstream-gate.yml"
-cadence_days = 7                 # (Optional) Minimum days between PRs
+cadence_days = 7                 # (Optional) Minimum days between issues
 ```
 
-#### Step 4: Validate & Commit
+#### Step 3: Validate & Commit
 ```powershell
 python tools/upstream/cli.py lint .
 git add upstream/fleet.toml
@@ -275,11 +247,11 @@ python tools/upstream/cli.py ledger advance-baseline <Repo> <commit-sha>
 
 | Goal | Command |
 | :--- | :--- |
-| **Trigger Full Fleet Sync** | `gh workflow run fleet-upstream-sync.yml -R varunagarwal-pro/SentinelOrbit` |
+| **Trigger Full Fleet Sync** | `gh workflow run fleet-upstream-sync.yml -R varunagarwal-pro/SentinelOrbit -f shards=6` |
 | **Trigger Single Repo Sync** | `gh workflow run fleet-upstream-sync.yml -R varunagarwal-pro/SentinelOrbit -f repo=<Repo>` |
 | **Trigger Read-Only Audit** | `gh workflow run fleet-upstream-sync.yml -R varunagarwal-pro/SentinelOrbit -f mode=check` |
-| **View Latest Run Status** | `gh run list --workflow=fleet-upstream-sync.yml -R varunagarwal-pro/SentinelOrbit --limit 1` |
-| **Watch Live Run Progress** | `gh run watch -R varunagarwal-pro/SentinelOrbit` |
+| **Dry-Run Pruner (SentinelOrbit)** | `gh workflow run fleet-storage-prune.yml -R varunagarwal-pro/SentinelOrbit -f dry_run=true -f repo=SentinelOrbit` |
+| **Run Local Pruner Unit Tests** | `python -m unittest discover -s tests -v` |
 
 ---
 

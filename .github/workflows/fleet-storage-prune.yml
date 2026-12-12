@@ -1,49 +1,104 @@
 name: "🧹 Fleet: Storage & Run Pruner"
 
+# Architecture (v2.1 — Scoped Event-Chained + Multi-Threaded Full Sweep):
+#   - On workflow_run (after every 30-min Upstream Sync): prunes ONLY SentinelOrbit
+#     (~2 API calls, <2s) instead of burning ~4,500 API calls/day across all 47 repos.
+#   - On schedule (every 6 hours): performs a multi-threaded full-account sweep.
+#   - On workflow_dispatch: supports dry_run, keep_runs (including 0), and optional repo filter.
+
 on:
   workflow_run:
     workflows: ["🛰️ Fleet: Upstream Sync Engine"]
     types:
       - completed
   schedule:
-    # Daily fallback at 04:00 UTC (09:30 AM IST)
-    - cron: '0 4 * * *'
+    # Full-account sweep every 6 hours (00:20, 06:20, 12:20, 18:20 UTC)
+    - cron: "20 */6 * * *"
   workflow_dispatch:
     inputs:
       dry_run:
-        description: 'Simulate without deleting'
+        description: "Simulate without deleting"
+        required: false
         type: boolean
         default: false
       keep_runs:
-        description: 'Number of latest completed runs to keep per workflow'
+        description: "Number of latest completed runs to keep per workflow"
+        required: false
         type: number
         default: 1
+      repo:
+        description: "Optional single repository to target (blank = full account)"
+        required: false
+        type: string
+        default: ""
+      workers:
+        description: "Concurrent worker threads (1-16)"
+        required: false
+        type: number
+        default: 8
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fleet-storage-prune
+  cancel-in-progress: false
 
 jobs:
   prune-storage:
-    name: Prune Account Caches & Runs
+    name: "Prune Account Caches & Runs"
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
 
     steps:
       - name: Checkout SentinelOrbit Repo
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          python-version: '3.11'
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
 
       - name: Execute SentinelOrbit Pruner
         env:
-          PAT_JANITOR: ${{ secrets.PAT_ORBIT || secrets.PAT_JANITOR }}
-          GH_TOKEN: ${{ secrets.PAT_ORBIT || secrets.PAT_JANITOR }}
-          DRY_RUN: ${{ github.event.inputs.dry_run || false }}
-          KEEP_RUNS: ${{ github.event.inputs.keep_runs || 1 }}
+          PAT_ORBIT: ${{ secrets.PAT_ORBIT }}
+          PAT_JANITOR: ${{ secrets.PAT_JANITOR }}
+          EVENT_NAME: ${{ github.event_name }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          KEEP_RUNS: ${{ inputs.keep_runs }}
+          TARGET_REPO: ${{ inputs.repo }}
+          WORKERS: ${{ inputs.workers }}
         run: |
-          FLAGS="--live"
-          if [ "$DRY_RUN" = "true" ]; then
-            FLAGS=""
+          set -euo pipefail
+
+          # Default values when triggered by workflow_run or schedule (where inputs are empty)
+          DRY_RUN="${DRY_RUN:-false}"
+          KEEP_RUNS="${KEEP_RUNS:-1}"
+          WORKERS="${WORKERS:-8}"
+
+          case "${KEEP_RUNS}" in
+            ""|*[!0-9]*) echo "::error::keep_runs must be a non-negative integer"; exit 1 ;;
+          esac
+          case "${WORKERS}" in
+            ""|*[!0-9]*) echo "::error::workers must be a positive integer"; exit 1 ;;
+          esac
+
+          args=(scripts/prune_account_storage.py --keep "${KEEP_RUNS}" --workers "${WORKERS}")
+
+          if [ "${DRY_RUN}" != "true" ]; then
+            args+=(--live)
           fi
-          case "$KEEP_RUNS" in ""|*[!0-9]*) echo "keep_runs must be a number"; exit 1;; esac
-          python scripts/prune_account_storage.py $FLAGS --keep "$KEEP_RUNS"
+
+          # On workflow_run (every 30 min), only sweep SentinelOrbit itself to avoid
+          # ~4,500+ unnecessary full-account API calls/day.
+          TARGET_REPO="$(printf '%s' "${TARGET_REPO}" | xargs)"
+          if [ "${EVENT_NAME}" = "workflow_run" ]; then
+            args+=(--repo "SentinelOrbit")
+          elif [ -n "${TARGET_REPO}" ]; then
+            args+=(--repo "${TARGET_REPO}")
+          fi
+
+          python "${args[@]}"

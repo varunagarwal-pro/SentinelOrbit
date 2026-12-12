@@ -8,7 +8,7 @@
 [![Status](https://img.shields.io/badge/Status-Active%20Production-success?style=for-the-badge)](https://github.com/varunagarwal-pro/SentinelOrbit/actions)
 
 > **📌 Document Authority:** Canonical architecture, operational runbook, and security boundary for **SentinelOrbit**.  
-> **📅 Version:** 2.0.0 (Unified Twin-Engine Production Architecture)  
+> **📅 Version:** 2.1.0 (Parallel Sharded Matrix + Multi-Threaded Pruner Architecture)  
 > **👤 Lead Maintainer:** Varun Agarwal (Sentinel Labs)
 
 ---
@@ -18,9 +18,9 @@
 **`SentinelOrbit`** serves as the autonomous, serverless satellite orbiting the entire **Sentinel Labs** superproject ecosystem. Running inside GitHub Actions on a public repository, it leverages **100% free and unlimited public runner minutes** to execute two mission-critical automated pipelines across every repository under [`@varunagarwal-pro`](https://github.com/varunagarwal-pro):
 
 1. **🛰️ Engine 1: Fleet Upstream Synchronization (`fleet-upstream-sync.yml`)**  
-   Continuously monitors, mirrors, and stages incoming code from upstream open-source projects across 41 enrolled repositories with zero risk to local customizations.
+   Continuously monitors, mirrors, and stages incoming code from upstream open-source projects enrolled in `SentinelLabs/upstream/fleet.toml` using a 3-stage `plan → sharded matrix sync (max-parallel: 8) → fan-in digest` pipeline (targeted single-repo dispatches and unsharded runs notify directly via `cli.py` and skip the fan-in `digest` job).
 2. **🧹 Engine 2: Account Storage & Workflow Run Pruner (`fleet-storage-prune.yml`)**  
-   Enforces a strict 0 MB GitHub Actions cache ceiling and purges historical run backlogs across all 47 account repositories.
+   Enforces a strict 0 MB GitHub Actions cache ceiling and purges historical completed run backlogs across all account repositories under `@varunagarwal-pro`.
 
 ```
                                   ╔═════════════════════════════════════════════╗
@@ -87,13 +87,13 @@ upstream (remote) ────► upstream-mirror (100% pure, fast-forward only)
 
 ## 🧹 3. Engine 2: Account Storage & Run Hygiene
 
-The Storage & Run Pruner runs serverless across all **47 repositories** under [`@varunagarwal-pro`](https://github.com/varunagarwal-pro) using Python 3.11 with 64-bit multi-threaded rate-limited execution.
+The Storage & Run Pruner runs serverless across all repositories under [`@varunagarwal-pro`](https://github.com/varunagarwal-pro) using Python 3.13 with zero third-party dependencies, persistent per-thread HTTPS keep-alive connections, `ThreadPoolExecutor(max_workers=8)`, and shared rate-limit backoff.
 
 ### 🎯 Core Capabilities:
-* **0 MB Cache Ceiling:** Purges expired and stale GitHub Actions caches across all repositories, maintaining a clean storage quota.
-* **Latest Run Preservation:** Groups historical runs by workflow ID and preserves the **single latest completed run** for every active workflow, cleanly deleting obsolete historical backlogs.
-* **In-Flight Safety Shield:** Actively detects `in_progress` and `queued` runs and marks them **strictly immune** from deletion, ensuring ongoing CI/CD jobs are never disturbed.
-* **Event-Chained Trigger:** Automatically executes immediately upon completion of the Upstream Sync Engine, ensuring newly generated sync run logs and build caches are swept without waiting.
+* **0 MB Cache Ceiling:** Purges all listed GitHub Actions caches across all pages (`Link: rel="next"`), including fresh caches, maintaining a 0 MB storage quota (use `dry_run: true` to simulate first).
+* **Latest Run Preservation:** Groups historical runs by workflow ID and preserves the latest `keep_runs` completed runs for every active workflow, cleanly deleting obsolete historical backlogs.
+* **In-Flight Safety Shield:** Only runs with `status == "completed"` are eligible for deletion; `in_progress`, `queued`, `waiting`, `pending`, `requested`, and `action_required` runs are **strictly immune**.
+* **Scoped Event-Chained Trigger:** On `workflow_run` after the 30-minute Upstream Sync, it sweeps **only `SentinelOrbit`** (~2 API calls, <2s); full-account sweeps run every 6 hours (`20 */6 * * *`).
 
 ---
 
@@ -101,18 +101,22 @@ The Storage & Run Pruner runs serverless across all **47 repositories** under [`
 
 | Pipeline | Workflow File | Trigger Types | Original Schedule (UTC) | Indian Standard Time (IST, UTC+5:30) |
 | :--- | :--- | :--- | :--- | :--- |
-| **Upstream Sync Engine** | `fleet-upstream-sync.yml` | Scheduled Cron + Manual Dispatch | `17 2 * * *` (Daily) | **07:47 AM IST (Daily)** |
-| **Storage & Run Pruner** | `fleet-storage-prune.yml` | Event Chained (`workflow_run`) + Daily Cron + Manual Dispatch | `0 4 * * *` (Daily fallback) | **09:30 AM IST (Daily fallback)**<br>*(or immediately after sync)* |
+| **Upstream Sync Engine** | `fleet-upstream-sync.yml` | Scheduled Cron + Manual Dispatch | `7,37 * * * *` (Every 30 min) | **Every 30 min (:07 & :37 IST)** |
+| **Storage & Run Pruner** | `fleet-storage-prune.yml` | Event Chained (`workflow_run` → `SentinelOrbit` only) + 6h Cron + Manual Dispatch | `20 */6 * * *` (Every 6 hours) | **05:50, 11:50, 17:50, 23:50 IST** |
 
 ### Manual Dispatch Parameters:
 
 #### 1. Upstream Sync Engine:
-* `mode`: `apply` (writes mirrors, opens PRs/issues) or `check` (read-only audit dry run).
-* `repo`: Optional single repository name to target (leave blank to run the entire 41-repo fleet).
+* `mode`: `apply` (fast-forward mirrors & open triage issues) or `check` (read-only audit dry run).
+* `repo`: Optional single repository name to target (leave blank to run the entire enrolled fleet).
+* `shards`: Number of parallel matrix shards for full fleet runs (`1–10`, default `6`).
+* `skip_tests`: Skip `pytest` in the `plan` job (`lint` always runs).
 
 #### 2. Storage & Run Pruner:
 * `dry_run`: `true` for simulated non-destructive audit, `false` for live purge.
-* `keep_runs`: Number of completed runs to retain per workflow (default: `1`).
+* `keep_runs`: Number of completed runs to retain per workflow (`0+`, default `1`).
+* `repo`: Optional single repository to target (blank = full account).
+* `workers`: Concurrent worker threads (`1–16`, default `8`).
 
 ---
 

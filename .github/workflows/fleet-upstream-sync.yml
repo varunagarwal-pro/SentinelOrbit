@@ -3,6 +3,15 @@ name: "🛰️ Fleet: Upstream Sync Engine"
 # Runs from SentinelOrbit (public repo) to use free unlimited Actions minutes.
 # The fleet engine and fleet.toml live in the private SentinelLabs repo, checked
 # out here using FLEET_SYNC_PAT.
+#
+# Architecture (v2.1 — Parallel Sharded Fan-Out + Fan-In Digest):
+#   1. plan   : Checkout SentinelLabs, run fast lint + engine tests, parse
+#               upstream/fleet.toml, and emit balanced shards (auto-detecting
+#               whether tools/upstream/cli.py supports --repos sharding).
+#   2. sync   : Matrix fan-out (max-parallel: 8, fail-fast: false) executing
+#               shards concurrently across free public runners.
+#   3. digest : Fan-in job consolidating all shard JSON summaries into a single
+#               GITHUB_STEP_SUMMARY and one Telegram notification.
 
 on:
   schedule:
@@ -10,7 +19,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "check = read-only | apply = reset mirrors, open PRs/issues"
+        description: "check = read-only | apply = fast-forward mirrors & open triage issues"
         required: false
         type: choice
         options:
@@ -21,63 +30,184 @@ on:
         description: "Single repository name to target (blank = whole fleet)"
         required: false
         type: string
+        default: ""
+      shards:
+        description: "Number of parallel matrix shards for full fleet runs (1-10)"
+        required: false
+        type: number
+        default: 6
+      skip_tests:
+        description: "Skip pytest in plan job (lint always runs)"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: upstream-sync-fleet
+  # Read-only 'check' runs never block or wait behind 'apply' runs.
+  # Targeted single-repo dispatches serialize per repo instead of blocking the whole fleet.
+  group: >-
+    upstream-sync-${{
+      inputs.mode == 'check' && format('check-{0}', github.run_id) ||
+      inputs.repo ||
+      'fleet'
+    }}
   cancel-in-progress: false
 
 jobs:
-  engine-tests:
-    name: "Engine tests & lint"
+  plan:
+    name: "Plan, lint & test"
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      sharded: ${{ steps.plan.outputs.sharded }}
+      mode: ${{ steps.plan.outputs.mode }}
+      labs_sha: ${{ steps.checkout_labs.outputs.commit }}
     steps:
       - name: Checkout SentinelLabs (fleet engine + fleet.toml)
-        uses: actions/checkout@v4
+        id: checkout_labs
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           repository: varunagarwal-pro/SentinelLabs
           token: ${{ secrets.FLEET_SYNC_PAT }}
           path: sentinellabs
+          fetch-depth: 1
+          persist-credentials: false
 
-      - uses: actions/setup-python@v5
+      - name: Set up Python 3.13
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
-
-      - name: Run engine tests
-        working-directory: sentinellabs
-        run: |
-          python -m pip install --quiet pytest
-          python -m pytest tools/upstream/tests -q
 
       - name: Lint fleet policy
         working-directory: sentinellabs
         run: python tools/upstream/cli.py lint .
 
+      - name: Run engine tests
+        if: ${{ !inputs.skip_tests }}
+        working-directory: sentinellabs
+        run: |
+          set -euo pipefail
+          python -m pip install --quiet --disable-pip-version-check pytest
+          python -m pytest tools/upstream/tests -q
+
+      - name: Build parallel shard matrix
+        id: plan
+        working-directory: sentinellabs
+        env:
+          INPUT_MODE: ${{ inputs.mode || vars.UPSTREAM_SYNC_MODE || 'apply' }}
+          INPUT_REPO: ${{ inputs.repo || '' }}
+          INPUT_SHARDS: ${{ inputs.shards || vars.UPSTREAM_SYNC_SHARDS || '6' }}
+        run: |
+          set -euo pipefail
+          python - << 'PYEOF'
+          import json
+          import os
+          import subprocess
+          import sys
+          import tomllib
+          from pathlib import Path
+
+          mode = os.environ.get("INPUT_MODE", "apply").strip()
+          if mode not in ("apply", "check"):
+              print(f"::error::Invalid mode '{mode}' (expected 'apply' or 'check')", file=sys.stderr)
+              sys.exit(1)
+
+          target_repo = os.environ.get("INPUT_REPO", "").strip()
+          try:
+              requested_shards = max(1, min(10, int(os.environ.get("INPUT_SHARDS", "6"))))
+          except ValueError:
+              requested_shards = 6
+
+          # Detect whether SentinelLabs cli.py supports --repos sharding
+          help_out = subprocess.run(
+              [sys.executable, "tools/upstream/cli.py", "fleet", "--help"],
+              capture_output=True,
+              text=True,
+          ).stdout
+          supports_repos_flag = "--repos" in help_out
+
+          if target_repo:
+              matrix = {"include": [{"shard_id": f"repo-{target_repo}", "repos": target_repo, "single": True}]}
+              sharded = "false"
+          elif not supports_repos_flag:
+              # Safe backward-compatible fallback until SentinelLabs cli.py adds --repos
+              matrix = {"include": [{"shard_id": "fleet-all", "repos": "", "single": False}]}
+              sharded = "false"
+          else:
+              fleet_path = Path("upstream/fleet.toml")
+              data = tomllib.loads(fleet_path.read_text(encoding="utf-8"))
+              active_repos = [
+                  r["name"]
+                  for r in data.get("repo", [])
+                  if str(r.get("tier", "")).upper() != "X" and r.get("name")
+              ]
+              if not active_repos:
+                  matrix = {"include": [{"shard_id": "fleet-all", "repos": "", "single": False}]}
+                  sharded = "false"
+              else:
+                  shard_count = min(requested_shards, len(active_repos))
+                  buckets = [[] for _ in range(shard_count)]
+                  for idx, name in enumerate(active_repos):
+                      buckets[idx % shard_count].append(name)
+                  matrix = {
+                      "include": [
+                          {
+                              "shard_id": f"shard-{i + 1}-of-{shard_count}",
+                              "repos": ",".join(bucket),
+                              "single": False,
+                          }
+                          for i, bucket in enumerate(buckets)
+                          if bucket
+                      ]
+                  }
+                  sharded = "true"
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"matrix={json.dumps(matrix, separators=(',', ':'))}\n")
+              fh.write(f"sharded={sharded}\n")
+              fh.write(f"mode={mode}\n")
+
+          print(f"Planned mode={mode}, sharded={sharded}, shards={len(matrix['include'])}")
+          PYEOF
+
   sync:
-    name: "Sync fleet"
-    needs: engine-tests
+    name: "Sync (${{ matrix.shard_id }})"
+    needs: plan
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
     steps:
       - name: Checkout SentinelLabs (fleet engine + fleet.toml)
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           repository: varunagarwal-pro/SentinelLabs
+          ref: ${{ needs.plan.outputs.labs_sha }}
           token: ${{ secrets.FLEET_SYNC_PAT }}
           path: sentinellabs
+          fetch-depth: 1
+          persist-credentials: false
 
-      - uses: actions/setup-python@v5
+      - name: Set up Python 3.13
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
 
-      - name: Run fleet engine
+      - name: Run fleet engine shard
         working-directory: sentinellabs
         env:
           GH_TOKEN: ${{ secrets.FLEET_SYNC_PAT }}
-          MODE: ${{ inputs.mode || vars.UPSTREAM_SYNC_MODE || 'apply' }}
-          REPO: ${{ inputs.repo || '' }}
+          MODE: ${{ needs.plan.outputs.mode }}
+          SHARDED: ${{ needs.plan.outputs.sharded }}
+          SHARD_ID: ${{ matrix.shard_id }}
+          REPOS: ${{ matrix.repos }}
+          IS_SINGLE: ${{ matrix.single }}
           VARUN_OPS_BOT_TOKEN: ${{ secrets.VARUN_OPS_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
@@ -86,8 +216,178 @@ jobs:
             echo "::error::FLEET_SYNC_PAT is not set — refusing to run with default token"
             exit 1
           fi
+
           args=(fleet --mode "${MODE}")
-          if [ -n "${REPO}" ]; then
-            args+=(--repo "${REPO}")
+          if [ "${IS_SINGLE}" = "true" ] && [ -n "${REPOS}" ]; then
+            args+=(--repo "${REPOS}")
+          elif [ "${SHARDED}" = "true" ] && [ -n "${REPOS}" ]; then
+            args+=(--repos "${REPOS}" --no-notify --summary-out "../shard-${SHARD_ID}.json")
           fi
+
           python tools/upstream/cli.py "${args[@]}"
+
+      - name: Upload shard summary
+        if: ${{ always() && needs.plan.outputs.sharded == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sync-summary-${{ matrix.shard_id }}
+          path: shard-${{ matrix.shard_id }}.json
+          retention-days: 1
+          if-no-files-found: ignore
+
+  digest:
+    name: "Aggregate digest & notify"
+    needs: [plan, sync]
+    if: ${{ always() && (needs.plan.outputs.sharded == 'true' || needs.plan.result == 'failure') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Download all shard summaries
+        id: download_summaries
+        if: ${{ needs.plan.outputs.sharded == 'true' }}
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: sync-summary-*
+          path: summaries
+          merge-multiple: true
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Render consolidated Step Summary & Telegram alert
+        if: ${{ always() }}
+        env:
+          MODE: ${{ needs.plan.outputs.mode || inputs.mode || 'apply' }}
+          PLAN_RESULT: ${{ needs.plan.result }}
+          SYNC_RESULT: ${{ needs.sync.result }}
+          SHARDED: ${{ needs.plan.outputs.sharded || 'false' }}
+          PLAN_MATRIX: ${{ needs.plan.outputs.matrix || '{}' }}
+          DOWNLOAD_OUTCOME: ${{ steps.download_summaries.outcome }}
+          VARUN_OPS_BOT_TOKEN: ${{ secrets.VARUN_OPS_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          set -euo pipefail
+          python - << 'PYEOF'
+          import json
+          import os
+          import time
+          import urllib.error
+          import urllib.parse
+          import urllib.request
+          from pathlib import Path
+
+          mode = os.environ.get("MODE", "apply")
+          plan_result = os.environ.get("PLAN_RESULT", "unknown")
+          sync_result = os.environ.get("SYNC_RESULT", "unknown")
+          sharded = os.environ.get("SHARDED", "false")
+          download_outcome = os.environ.get("DOWNLOAD_OUTCOME", "skipped")
+
+          expected_shards = []
+          try:
+              matrix_obj = json.loads(os.environ.get("PLAN_MATRIX", "{}") or "{}")
+              expected_shards = [item["shard_id"] for item in matrix_obj.get("include", []) if "shard_id" in item]
+          except Exception:
+              expected_shards = []
+
+          summary_dir = Path("summaries")
+          records = []
+          found_shards = set()
+          if summary_dir.is_dir():
+              for p in sorted(summary_dir.glob("*.json")):
+                  if p.name.startswith("shard-"):
+                      found_shards.add(p.stem.removeprefix("shard-"))
+                  try:
+                      payload = json.loads(p.read_text(encoding="utf-8"))
+                      if isinstance(payload, list):
+                          records.extend(payload)
+                      elif isinstance(payload, dict):
+                          records.extend(payload.get("repos", []))
+                  except Exception as exc:
+                      print(f"::warning::Failed to parse {p.name}: {exc}")
+
+          missing_shards = [s for s in expected_shards if s not in found_shards] if sharded == "true" else []
+
+          counts = {}
+          for r in records:
+              status = str(r.get("status", "UNKNOWN")).upper()
+              counts[status] = counts.get(status, 0) + 1
+
+          lines = [
+              "## 🛰️ Fleet Upstream Sync — Consolidated Report",
+              f"**Mode:** `{mode}` | **Plan:** `{plan_result}` | **Sync:** `{sync_result}` | **Repos Processed:** `{len(records)}`",
+              "",
+          ]
+          if missing_shards or download_outcome == "failure":
+              lines.append(
+                  f"> [!WARNING]\n> Missing shard summaries: `{', '.join(missing_shards) or 'download failed'}` (download outcome: `{download_outcome}`)."
+              )
+              lines.append("")
+          if counts:
+              badge_row = " | ".join(f"**{k}:** `{v}`" for k, v in sorted(counts.items()))
+              lines.append(badge_row)
+              lines.append("")
+
+          if records:
+              lines.extend([
+                  "| Repository | Tier | Status | Detail |",
+                  "| :--- | :---: | :---: | :--- |",
+              ])
+              for r in sorted(records, key=lambda x: str(x.get("repo", "")).lower()):
+                  lines.append(
+                      f"| **{r.get('repo', '?')}** | {r.get('tier', '-')} | `{r.get('status', '?')}` | {r.get('detail', '')} |"
+                  )
+
+          md = "\n".join(lines) + "\n"
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary_path:
+              with open(summary_path, "a", encoding="utf-8", newline="\n") as fh:
+                  fh.write(md)
+
+          bot_token = os.environ.get("VARUN_OPS_BOT_TOKEN", "").strip()
+          chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+          actionable = [
+              r for r in records
+              if str(r.get("status", "")).upper() not in ("UP-TO-DATE", "UP_TO_DATE", "SKIPPED")
+          ]
+          failed_overall = (plan_result != "success") or (sync_result != "success") or bool(missing_shards) or (download_outcome == "failure")
+          if bot_token and chat_id and (actionable or failed_overall):
+              text_lines = [
+                  f"🛰️ Fleet Sync ({mode}) — plan={plan_result}, sync={sync_result}",
+                  f"Processed: {len(records)} | " + (", ".join(f"{k}:{v}" for k, v in sorted(counts.items())) or "no records"),
+              ]
+              if missing_shards:
+                  text_lines.append(f"⚠️ Missing shards: {', '.join(missing_shards)}")
+              for r in actionable[:20]:
+                  text_lines.append(f"• {r.get('repo')} [{r.get('status')}]: {r.get('detail', '')}")
+              if len(actionable) > 20:
+                  text_lines.append(f"…and {len(actionable) - 20} more (see Actions summary)")
+
+              payload_bytes = urllib.parse.urlencode({"chat_id": chat_id, "text": "\n".join(text_lines)}).encode("utf-8")
+              for attempt in range(2):
+                  req = urllib.request.Request(
+                      f"https://api.telegram.org/bot{bot_token}/sendMessage",
+                      data=payload_bytes,
+                      method="POST",
+                  )
+                  try:
+                      with urllib.request.urlopen(req, timeout=15) as resp:
+                          print(f"Telegram digest sent (HTTP {resp.status})")
+                          break
+                  except urllib.error.HTTPError as exc:
+                      if exc.code == 429 and attempt == 0:
+                          try:
+                              retry_after = float(json.loads(exc.read().decode("utf-8", errors="replace")).get("parameters", {}).get("retry_after", 5))
+                          except Exception:
+                              retry_after = 5.0
+                          if retry_after <= 30.0:
+                              time.sleep(retry_after)
+                              continue
+                      print(f"::warning::Telegram notification failed: HTTP {exc.code}")
+                      break
+                  except Exception as exc:
+                      print(f"::warning::Telegram notification failed: {exc}")
+                      break
+          PYEOF
