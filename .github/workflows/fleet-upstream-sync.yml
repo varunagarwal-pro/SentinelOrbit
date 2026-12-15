@@ -226,6 +226,28 @@ jobs:
 
           python tools/upstream/cli.py "${args[@]}"
 
+      - name: Checkout AstraQuant for kernel canary
+        if: ${{ contains(format(',{0},', matrix.repos), ',AstraQuant,') }}
+        continue-on-error: true
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: varunagarwal-pro/AstraQuant
+          ref: dev
+          token: ${{ secrets.FLEET_SYNC_PAT }}
+          path: astraquant
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Run AstraQuant kernel canary & 4-lane prep
+        if: ${{ contains(format(',{0},', matrix.repos), ',AstraQuant,') }}
+        continue-on-error: true
+        working-directory: astraquant
+        run: |
+          set -euo pipefail
+          python Tools/kernel_sync.py --check
+          mkdir -p temp
+          python Tools/upstream_prep.py --range upstream-mirror..origin/upstream-mirror --out temp/canary_packet.md || true
+
       - name: Upload shard summary
         if: ${{ always() && needs.plan.outputs.sharded == 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
