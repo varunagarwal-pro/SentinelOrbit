@@ -246,7 +246,8 @@ jobs:
           set -euo pipefail
           python Tools/kernel_sync.py --check
           mkdir -p temp
-          python Tools/upstream_prep.py --range upstream-mirror..origin/upstream-mirror --out temp/canary_packet.md || true
+          base_sha="$(python -c "import re, pathlib; m=re.search(r'Reviewed through.*?([0-9a-f]{40})', pathlib.Path('docs/UPSTREAM-INTEGRATION.md').read_text('utf-8'), re.S); print(m.group(1) if m else 'origin/upstream-mirror')")"
+          python Tools/upstream_prep.py --range "${base_sha}..origin/upstream-mirror" --out temp/canary_packet.md || true
 
       - name: Upload shard summary
         if: ${{ always() && needs.plan.outputs.sharded == 'true' }}
