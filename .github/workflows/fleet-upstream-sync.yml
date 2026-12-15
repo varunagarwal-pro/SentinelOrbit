@@ -227,7 +227,7 @@ jobs:
           python tools/upstream/cli.py "${args[@]}"
 
       - name: Checkout AstraQuant for kernel canary
-        if: ${{ contains(format(',{0},', matrix.repos), ',AstraQuant,') }}
+        if: ${{ contains(format(',{0},', matrix.repos), ',AstraQuant,') || matrix.shard_id == 'fleet-all' }}
         continue-on-error: true
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -239,15 +239,48 @@ jobs:
           persist-credentials: false
 
       - name: Run AstraQuant kernel canary & 4-lane prep
-        if: ${{ contains(format(',{0},', matrix.repos), ',AstraQuant,') }}
+        if: ${{ contains(format(',{0},', matrix.repos), ',AstraQuant,') || matrix.shard_id == 'fleet-all' }}
         continue-on-error: true
         working-directory: astraquant
         run: |
           set -euo pipefail
-          python Tools/kernel_sync.py --check
+          canary_rc=0
+          python Tools/kernel_sync.py --check || canary_rc=$?
+          if [ "${canary_rc}" -ne 0 ]; then
+            echo "::warning::AstraQuant kernel_sync --check detected drift (exit ${canary_rc})"
+          fi
+
           mkdir -p temp
           base_sha="$(python -c "import re, pathlib; m=re.search(r'Reviewed through.*?([0-9a-f]{40})', pathlib.Path('docs/UPSTREAM-INTEGRATION.md').read_text('utf-8'), re.S); print(m.group(1) if m else 'origin/upstream-mirror')")"
-          python Tools/upstream_prep.py --range "${base_sha}..origin/upstream-mirror" --out temp/canary_packet.md || true
+          prep_rc=0
+          python Tools/upstream_prep.py --range "${base_sha}..origin/upstream-mirror" --out temp/canary_packet.md || prep_rc=$?
+          if [ "${prep_rc}" -ne 0 ]; then
+            echo "::warning::AstraQuant upstream_prep.py exited ${prep_rc}"
+          fi
+
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            {
+              echo "### AstraQuant Kernel Canary (\`${matrix.shard_id}\`)"
+              echo "- **kernel_sync --check:** exit \`${canary_rc}\`"
+              echo "- **upstream_prep (${base_sha}..origin/upstream-mirror):** exit \`${prep_rc}\`"
+              if [ -s temp/canary_packet.md ]; then
+                echo ""
+                cat temp/canary_packet.md
+              fi
+              echo ""
+            } >> "${GITHUB_STEP_SUMMARY}"
+          fi
+          exit "${canary_rc}"
+
+      - name: Upload AstraQuant canary packet
+        if: ${{ always() && (contains(format(',{0},', matrix.repos), ',AstraQuant,') || matrix.shard_id == 'fleet-all') }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: astraquant-canary-packet-${{ matrix.shard_id }}
+          path: astraquant/temp/canary_packet.md
+          retention-days: 3
+          if-no-files-found: ignore
 
       - name: Upload shard summary
         if: ${{ always() && needs.plan.outputs.sharded == 'true' }}
