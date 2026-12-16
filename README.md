@@ -141,3 +141,8 @@ The Storage & Run Pruner runs serverless across all repositories under [`@varuna
 * **Fleet Configuration:** `SentinelLabs/upstream/fleet.toml`
 * **Fleet Engine Source:** `SentinelLabs/tools/upstream/`
 * **Local Pruner Script:** `SentinelLabs/tools/prune_account_storage.py`
+
+## Developers & Co-Developers
+
+- **Developer:** Varun Agarwal ([@varunagarwal-pro](https://github.com/varunagarwal-pro))
+- **Co-Developers:** Gemini, Claude, GitHub Copilot
