@@ -1,8 +1,8 @@
 name: "🧹 Fleet: Storage & Run Pruner"
 
-# Architecture (v2.1 — Scoped Event-Chained + Multi-Threaded Full Sweep):
-#   - On workflow_run (after every 30-min Upstream Sync): prunes ONLY SentinelOrbit
-#     (~2 API calls, <2s) instead of burning ~4,500 API calls/day across all 47 repos.
+# Architecture (v2.2 — Full-Account Sweep After Every Sync + 6h Schedule):
+#   - On workflow_run (after every Upstream Sync, manual or automatic): performs
+#     a multi-threaded full-account sweep across all repos in the account.
 #   - On schedule (every 6 hours): performs a multi-threaded full-account sweep.
 #   - On workflow_dispatch: supports dry_run, keep_runs (including 0), and optional repo filter.
 
@@ -92,12 +92,10 @@ jobs:
             args+=(--live)
           fi
 
-          # On workflow_run (every 30 min), only sweep SentinelOrbit itself to avoid
-          # ~4,500+ unnecessary full-account API calls/day.
+          # On workflow_run (after every Upstream Sync, manual or automatic), sweep the
+          # full account. Only restrict to a single repo when explicitly dispatched with repo input.
           TARGET_REPO="$(printf '%s' "${TARGET_REPO}" | xargs)"
-          if [ "${EVENT_NAME}" = "workflow_run" ]; then
-            args+=(--repo "SentinelOrbit")
-          elif [ -n "${TARGET_REPO}" ]; then
+          if [ -n "${TARGET_REPO}" ]; then
             args+=(--repo "${TARGET_REPO}")
           fi
 
